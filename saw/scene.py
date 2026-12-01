@@ -26,16 +26,17 @@ def wood_mat(name, c1, c2, scale=6.0, dist=4.0):
     m = bpy.data.materials.new(name); m.use_nodes = True
     nt = m.node_tree; b = nt.nodes["Principled BSDF"]
     tc = nt.nodes.new("ShaderNodeTexCoord")
-    mp = nt.nodes.new("ShaderNodeMapping"); mp.inputs["Scale"].default_value = (0.25, 4, 1)
-    w = nt.nodes.new("ShaderNodeTexWave"); w.inputs["Scale"].default_value = scale
-    w.inputs["Distortion"].default_value = dist; w.inputs["Detail"].default_value = 8; w.inputs["Detail Roughness"].default_value = 0.7
+    mp = nt.nodes.new("ShaderNodeMapping"); mp.inputs["Scale"].default_value = (0.5, 14, 1)
+    n = nt.nodes.new("ShaderNodeTexNoise"); n.inputs["Scale"].default_value = scale
+    n.inputs["Detail"].default_value = 10; n.inputs["Distortion"].default_value = dist * 0.15
     cr = nt.nodes.new("ShaderNodeValToRGB")
+    cr.color_ramp.elements[0].position = 0.35; cr.color_ramp.elements[1].position = 0.7
     cr.color_ramp.elements[0].color = (*c1, 1); cr.color_ramp.elements[1].color = (*c2, 1)
     nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
-    nt.links.new(mp.outputs["Vector"], w.inputs["Vector"])
-    nt.links.new(w.outputs["Fac"], cr.inputs["Fac"])
+    nt.links.new(mp.outputs["Vector"], n.inputs["Vector"])
+    nt.links.new(n.outputs["Fac"], cr.inputs["Fac"])
     nt.links.new(cr.outputs["Color"], b.inputs["Base Color"])
-    b.inputs["Roughness"].default_value = 0.55
+    b.inputs["Roughness"].default_value = 0.5
     return m
 
 def noise_mat(name, c1, c2, scale=40.0, rough=0.8):
@@ -119,13 +120,12 @@ for k in ("steel",):
 bpy.ops.mesh.primitive_plane_add(size=30, location=(0, 0, 0))
 put(bpy.context.object, M["table"], False)
 box((0, 0, 0.13), (2.42, 2.42, 0.26), M["baseSide"], bevel=0.03, name="base")
-box((0, 0, 0.255), (2.34, 2.34, 0.02), M["soil"], name="soilTop")
 
 # moss: displaced rough ground like reference
-bpy.ops.mesh.primitive_grid_add(x_subdivisions=260, y_subdivisions=260, size=2.32, location=(0, 0, 0.25))
+bpy.ops.mesh.primitive_grid_add(x_subdivisions=260, y_subdivisions=260, size=2.34, location=(0, 0, 0.262))
 mg = bpy.context.object; mg.name = "mossGround"
-tx = bpy.data.textures.new("clouds", "CLOUDS"); tx.noise_scale = 0.035; tx.noise_depth = 3
-dm = mg.modifiers.new("disp", "DISPLACE"); dm.texture = tx; dm.strength = 0.05; dm.mid_level = 0.3
+tx = bpy.data.textures.new("clouds", "CLOUDS"); tx.noise_scale = 0.03; tx.noise_depth = 4
+dm = mg.modifiers.new("disp", "DISPLACE"); dm.texture = tx; dm.strength = 0.08; dm.mid_level = 0.0
 mm = bpy.data.materials.new("moss"); mm.use_nodes = True
 nt = mm.node_tree; pb = nt.nodes["Principled BSDF"]
 vor = nt.nodes.new("ShaderNodeTexVoronoi"); vor.inputs["Scale"].default_value = 70
@@ -154,14 +154,14 @@ def star_leaf(loc, r):
     o = bpy.data.objects.new("leaf", me); sc.collection.objects.link(o)
     o.location = loc; o.rotation_euler = (random.uniform(-.4, .4), random.uniform(-.4, .4), random.uniform(0, 6.28))
     o.data.materials.append(M["leaf"]); return o
-for i in range(160):
-    star_leaf((random.uniform(-1.12, 1.12), random.uniform(-1.12, 1.12), 0.29 + random.uniform(0, 0.015)), random.uniform(0.018, 0.032))
+for i in range(80):
+    star_leaf((random.uniform(-1.12, 1.12), random.uniform(-1.12, 1.12), 0.325 + random.uniform(0, 0.02)), random.uniform(0.03, 0.05))
 # pebbles path
 for i in range(18):
     t = i / 17
     x = 0.1 + 0.45 * t + random.uniform(-0.05, 0.05); y = -0.15 - 0.8 * t + random.uniform(-0.04, 0.04)
     s = random.uniform(0.035, 0.055)
-    sphere((x, y, 0.28), (s, s * 1.2, s * 0.45), M["stone"], seg=12, name="pebble")
+    sphere((x, y, 0.31), (s, s * 1.2, s * 0.45), M["stone"], seg=12, name="pebble")
 
 # lantern post (like reference)
 cyl((-0.85, -0.75, 0.38), 0.015, 0.28, M["lampMetal"], name="lampPost")
@@ -323,14 +323,14 @@ def stage(n):
     vis([TW], n == 2)
     vis([LOG], True)
     if n == 1:
-        HOG.location = (-0.35, 0.15, 0.25); HOG.rotation_euler = (math.radians(12), 0, math.radians(-15))
-        camset((-0.12, -0.72, 0.48), (-0.35, 0.15, 0.38), 50, 1.4)
+        HOG.location = (-0.35, 0.15, 0.3); HOG.rotation_euler = (math.radians(12), 0, math.radians(-15))
+        camset((-0.05, -1.15, 0.6), (-0.4, 0.2, 0.38), 50, 1.8)
         bg.inputs["Color"].default_value = (0.35, 0.2, 0.12, 1); bg.inputs["Strength"].default_value = 0.06
         key.data.energy = 420; key.data.color = (1, 0.62, 0.35)
         rim.data.energy = 120; rim.data.color = (0.5, 0.55, 1)
         inner.data.energy = 0; winL.data.energy = 0; lampLight.data.energy = 2
     elif n == 2:
-        HOG.location = (-0.45, -0.2, 0.25); HOG.rotation_euler = (0, 0, math.radians(30))
+        HOG.location = (-0.45, -0.2, 0.3); HOG.rotation_euler = (0, 0, math.radians(30))
         CAP.location = CAP_POS + Vector((0.05, -0.05, 0.35)); CAP.rotation_euler = (math.radians(8), math.radians(-6), 0)
         TW.location = CAP.location + Vector((0.12, -0.08, 0.34))
         camset((0.35, -3.6, 3.4), (0.0, 0.05, 0.35), 35, 4.0)
@@ -339,9 +339,9 @@ def stage(n):
         rim.data.energy = 140; rim.data.color = (0.45, 0.5, 1)
         inner.data.energy = 0; winL.data.energy = 0; lampLight.data.energy = 4
     else:
-        HOG.location = (HX + 0.07, HY - 0.43, 0.25); HOG.rotation_euler = (math.radians(-5), 0, math.radians(8))
+        HOG.location = (HX + 0.07, HY - 0.43, 0.3); HOG.rotation_euler = (math.radians(-5), 0, math.radians(8))
         CAP.location = CAP_POS; CAP.rotation_euler = (0, 0, 0)
-        camset((0.25, -2.7, 2.3), (0.0, 0.15, 0.5), 40, 2.8)
+        camset((0.3, -3.0, 2.7), (0.0, 0.1, 0.45), 38, 3.2)
         bg.inputs["Color"].default_value = (0.05, 0.07, 0.18, 1); bg.inputs["Strength"].default_value = 0.08
         key.data.energy = 90; key.data.color = (0.55, 0.6, 1)
         rim.data.energy = 120; rim.data.color = (0.4, 0.5, 1)
