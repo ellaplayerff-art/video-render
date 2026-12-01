@@ -1,0 +1,329 @@
+import bpy, math, random, sys, os
+from mathutils import Vector
+
+argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+OUT = argv[0] if argv else "stills"
+os.makedirs(OUT, exist_ok=True)
+random.seed(7)
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+sc = bpy.context.scene
+
+# ---------- helpers ----------
+def mat(name, color, rough=0.6, emit=None, estr=0.0, sss=0.0):
+    m = bpy.data.materials.new(name); m.use_nodes = True
+    b = m.node_tree.nodes["Principled BSDF"]
+    b.inputs["Base Color"].default_value = (*color, 1)
+    b.inputs["Roughness"].default_value = rough
+    if sss:
+        b.inputs["Subsurface Weight"].default_value = sss
+    if emit:
+        b.inputs["Emission Color"].default_value = (*emit, 1)
+        b.inputs["Emission Strength"].default_value = estr
+    return m
+
+def wood_mat(name, c1, c2, scale=6.0, dist=4.0):
+    m = bpy.data.materials.new(name); m.use_nodes = True
+    nt = m.node_tree; b = nt.nodes["Principled BSDF"]
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    mp = nt.nodes.new("ShaderNodeMapping"); mp.inputs["Scale"].default_value = (1, 1, 8)
+    w = nt.nodes.new("ShaderNodeTexWave"); w.inputs["Scale"].default_value = scale
+    w.inputs["Distortion"].default_value = dist; w.inputs["Detail"].default_value = 3
+    cr = nt.nodes.new("ShaderNodeValToRGB")
+    cr.color_ramp.elements[0].color = (*c1, 1); cr.color_ramp.elements[1].color = (*c2, 1)
+    nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
+    nt.links.new(mp.outputs["Vector"], w.inputs["Vector"])
+    nt.links.new(w.outputs["Fac"], cr.inputs["Fac"])
+    nt.links.new(cr.outputs["Color"], b.inputs["Base Color"])
+    b.inputs["Roughness"].default_value = 0.55
+    return m
+
+def noise_mat(name, c1, c2, scale=40.0, rough=0.8):
+    m = bpy.data.materials.new(name); m.use_nodes = True
+    nt = m.node_tree; b = nt.nodes["Principled BSDF"]
+    n = nt.nodes.new("ShaderNodeTexNoise"); n.inputs["Scale"].default_value = scale
+    cr = nt.nodes.new("ShaderNodeValToRGB")
+    cr.color_ramp.elements[0].color = (*c1, 1); cr.color_ramp.elements[1].color = (*c2, 1)
+    nt.links.new(n.outputs["Fac"], cr.inputs["Fac"])
+    nt.links.new(cr.outputs["Color"], b.inputs["Base Color"])
+    b.inputs["Roughness"].default_value = rough
+    return m
+
+def put(obj, m, smooth=True):
+    obj.data.materials.append(m)
+    if smooth:
+        for p in obj.data.polygons: p.use_smooth = True
+    return obj
+
+def sphere(loc, scale, m, seg=32, name="s"):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=seg, ring_count=seg // 2, location=loc)
+    o = bpy.context.object; o.name = name; o.scale = scale
+    return put(o, m)
+
+def cyl(loc, r, d, m, rot=(0, 0, 0), v=32, name="c", r2=None):
+    if r2 is None:
+        bpy.ops.mesh.primitive_cylinder_add(vertices=v, radius=r, depth=d, location=loc, rotation=rot)
+    else:
+        bpy.ops.mesh.primitive_cone_add(vertices=v, radius1=r, radius2=r2, depth=d, location=loc, rotation=rot)
+    o = bpy.context.object; o.name = name
+    return put(o, m)
+
+def box(loc, size, m, rot=(0, 0, 0), name="b", bevel=0.0):
+    bpy.ops.mesh.primitive_cube_add(location=loc, rotation=rot)
+    o = bpy.context.object; o.name = name; o.scale = (size[0] / 2, size[1] / 2, size[2] / 2)
+    if bevel:
+        bpy.ops.object.transform_apply(scale=True)
+        md = o.modifiers.new("bv", "BEVEL"); md.width = bevel; md.segments = 2
+    return put(o, m, smooth=False)
+
+def group(name):
+    e = bpy.data.objects.new(name, None); sc.collection.objects.link(e); return e
+
+def parent(objs, p):
+    for o in objs:
+        o.parent = p
+
+# ---------- materials ----------
+M = {}
+M["table"] = wood_mat("table", (0.18, 0.08, 0.03), (0.42, 0.2, 0.08), 3.0, 6.0)
+M["baseSide"] = mat("baseSide", (0.03, 0.025, 0.02), 0.4)
+M["soil"] = noise_mat("soil", (0.12, 0.07, 0.03), (0.22, 0.13, 0.06), 30)
+M["moss1"] = noise_mat("moss1", (0.18, 0.22, 0.03), (0.42, 0.42, 0.06), 25)
+M["moss2"] = noise_mat("moss2", (0.25, 0.3, 0.05), (0.55, 0.5, 0.1), 25)
+M["leaf"] = mat("leaf", (0.9, 0.28, 0.04), 0.5)
+M["stem"] = noise_mat("stem", (0.78, 0.68, 0.52), (0.92, 0.84, 0.7), 18, 0.7)
+M["cap"] = noise_mat("cap", (0.55, 0.03, 0.02), (0.8, 0.07, 0.04), 6, 0.45)
+M["dot"] = mat("dot", (0.95, 0.93, 0.88), 0.5)
+M["stone"] = noise_mat("stone", (0.32, 0.3, 0.28), (0.55, 0.52, 0.48), 12, 0.75)
+M["plank"] = wood_mat("plank", (0.22, 0.11, 0.05), (0.45, 0.25, 0.11), 8, 3)
+M["glass_off"] = mat("glass_off", (0.08, 0.06, 0.05), 0.2)
+M["glass_on"] = mat("glass_on", (1, 0.7, 0.3), 0.3, emit=(1, 0.62, 0.25), estr=12)
+M["log"] = noise_mat("log", (0.14, 0.08, 0.04), (0.3, 0.18, 0.08), 14, 0.85)
+M["logIn"] = noise_mat("logIn", (0.35, 0.22, 0.1), (0.5, 0.33, 0.16), 20, 0.9)
+M["fur"] = noise_mat("fur", (0.82, 0.66, 0.5), (0.95, 0.82, 0.66), 50, 0.7)
+M["face"] = mat("face", (0.98, 0.88, 0.78), 0.6, sss=0.2)
+M["spike"] = mat("spike", (0.25, 0.15, 0.08), 0.5)
+M["eye"] = mat("eye", (0.01, 0.01, 0.01), 0.05)
+M["hi"] = mat("hi", (1, 1, 1), 0.2, emit=(1, 1, 1), estr=3)
+M["cheek"] = mat("cheek", (1, 0.45, 0.5), 0.6)
+M["nose"] = mat("nose", (0.08, 0.04, 0.03), 0.2)
+M["pink"] = mat("pink", (1.0, 0.45, 0.62), 0.25)
+M["steel"] = mat("steel", (0.8, 0.8, 0.82), 0.2)
+M["lampMetal"] = mat("lampMetal", (0.05, 0.05, 0.05), 0.4)
+M["lampOn"] = mat("lampOn", (1, 0.8, 0.5), 0.3, emit=(1, 0.7, 0.35), estr=20)
+M["tear"] = mat("tear", (0.6, 0.8, 1.0), 0.05, emit=(0.6, 0.8, 1.0), estr=1)
+for k in ("steel",):
+    M[k].node_tree.nodes["Principled BSDF"].inputs["Metallic"].default_value = 1.0
+
+# ---------- table + diorama base ----------
+bpy.ops.mesh.primitive_plane_add(size=30, location=(0, 0, 0))
+put(bpy.context.object, M["table"], False)
+box((0, 0, 0.12), (2.4, 2.4, 0.24), M["baseSide"], bevel=0.02, name="base")
+box((0, 0, 0.245), (2.32, 2.32, 0.02), M["soil"], name="soilTop")
+
+# moss clumps
+for i in range(700):
+    x = random.uniform(-1.12, 1.12); y = random.uniform(-1.12, 1.12)
+    if abs(x - 0.0) < 0.42 and abs(y - 0.25) < 0.42:   # house footprint clear
+        continue
+    if 0.12 < x < 0.62 and -0.75 < y < -0.2 and random.random() < 0.7:  # path
+        continue
+    s = random.uniform(0.035, 0.08)
+    o = sphere((x, y, 0.255), (s, s, s * 0.7), M["moss1"] if random.random() < 0.6 else M["moss2"], seg=8, name="moss")
+# fallen leaves
+for i in range(40):
+    x = random.uniform(-1.1, 1.1); y = random.uniform(-1.1, 1.1)
+    bpy.ops.mesh.primitive_plane_add(size=0.06, location=(x, y, 0.3), rotation=(random.uniform(-.3, .3), random.uniform(-.3, .3), random.uniform(0, 6.28)))
+    put(bpy.context.object, M["leaf"], False)
+# pebbles path
+for i in range(18):
+    t = i / 17
+    x = 0.1 + 0.45 * t + random.uniform(-0.05, 0.05); y = -0.15 - 0.8 * t + random.uniform(-0.04, 0.04)
+    s = random.uniform(0.035, 0.055)
+    sphere((x, y, 0.255), (s, s * 1.2, s * 0.45), M["stone"], seg=12, name="pebble")
+
+# lantern post (like reference)
+cyl((-0.85, -0.75, 0.38), 0.015, 0.28, M["lampMetal"], name="lampPost")
+box((-0.85, -0.75, 0.56), (0.09, 0.09, 0.1), M["lampMetal"], name="lampBox")
+lampGlow = sphere((-0.85, -0.75, 0.56), (0.035, 0.035, 0.04), M["lampOn"], name="lampGlow")
+bpy.ops.object.light_add(type="POINT", location=(-0.85, -0.75, 0.56))
+lampLight = bpy.context.object; lampLight.data.energy = 6; lampLight.data.color = (1, 0.65, 0.3); lampLight.data.shadow_soft_size = 0.05
+
+# ---------- broken rotten log (problem) ----------
+LOG = group("LOG")
+l1 = cyl((-0.55, 0.55, 0.33), 0.11, 0.5, M["log"], rot=(0, math.radians(90), math.radians(25)), name="log1")
+l2 = cyl((-0.85, 0.42, 0.31), 0.1, 0.22, M["log"], rot=(math.radians(20), math.radians(70), math.radians(-30)), name="log2")
+lin = cyl((-0.32, 0.65, 0.33), 0.085, 0.02, M["logIn"], rot=(0, math.radians(90), math.radians(25)), name="logIn")
+for i in range(5):
+    sphere((-0.45 + random.uniform(-.2, .2), 0.45 + random.uniform(-.1, .1), 0.26), (0.03, 0.02, 0.012), M["log"], seg=8, name="chip")
+parent([l1, l2, lin], LOG)
+
+# ---------- mushroom house (built in stages) ----------
+HX, HY = 0.0, 0.25
+STONES = []
+for i in range(16):
+    a = i / 16 * 2 * math.pi
+    s = random.uniform(0.075, 0.095)
+    STONES.append(sphere((HX + math.cos(a) * 0.33, HY + math.sin(a) * 0.33, 0.3), (s, s * 1.1, s * 0.75), M["stone"], seg=16, name="ringStone"))
+for i in range(12):
+    a = (i + 0.5) / 12 * 2 * math.pi
+    s = random.uniform(0.065, 0.08)
+    STONES.append(sphere((HX + math.cos(a) * 0.31, HY + math.sin(a) * 0.31, 0.42), (s, s * 1.1, s * 0.7), M["stone"], seg=16, name="ringStone2"))
+
+WALL = cyl((HX, HY, 0.62), 0.3, 0.6, M["stem"], v=48, name="wall", r2=0.27)
+# planks (wood band + door)
+BAND = cyl((HX, HY, 0.52), 0.305, 0.05, M["plank"], v=48, name="band")
+DOOR = box((HX + 0.07, HY - 0.29, 0.48), (0.17, 0.04, 0.3), M["plank"], rot=(0, 0, 0), name="door", bevel=0.01)
+DOORF = box((HX + 0.07, HY - 0.3, 0.64), (0.21, 0.03, 0.035), M["plank"], name="doorTop", bevel=0.005)
+DOOROPEN = box((HX + 0.07, HY - 0.29, 0.48), (0.15, 0.02, 0.28), M["glass_on"], name="doorLight")
+# round window
+WFRAME = cyl((HX - 0.16, HY - 0.235, 0.72), 0.075, 0.03, M["plank"], rot=(math.radians(90), 0, math.radians(-35)), name="winFrame")
+WGLASS = cyl((HX - 0.165, HY - 0.245, 0.72), 0.058, 0.03, M["glass_off"], rot=(math.radians(90), 0, math.radians(-35)), name="winGlass")
+WGLASS_ON = cyl((HX - 0.165, HY - 0.246, 0.72), 0.058, 0.032, M["glass_on"], rot=(math.radians(90), 0, math.radians(-35)), name="winGlassOn")
+bx1 = box((HX - 0.165, HY - 0.262, 0.72), (0.012, 0.01, 0.12), M["plank"], rot=(0, 0, math.radians(-35)), name="winBar1")
+bx2 = box((HX - 0.165, HY - 0.262, 0.72), (0.12, 0.01, 0.012), M["plank"], rot=(0, 0, math.radians(-35)), name="winBar2")
+
+# cap
+CAP = group("CAP")
+bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=32, location=(0, 0, 0))
+cap = bpy.context.object; cap.name = "cap"
+import bmesh
+bm = bmesh.new(); bm.from_mesh(cap.data)
+bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < -0.15], context="VERTS")
+bm.to_mesh(cap.data); bm.free()
+cap.scale = (0.55, 0.55, 0.36); put(cap, M["cap"])
+sol = cap.modifiers.new("sol", "SOLIDIFY"); sol.thickness = 0.08
+cap.parent = CAP
+for i in range(22):
+    th = random.uniform(0.15, 1.2); ph = random.uniform(0, 2 * math.pi)
+    d = Vector((math.sin(th) * math.cos(ph) * 0.55, math.sin(th) * math.sin(ph) * 0.55, math.cos(th) * 0.36))
+    s = random.uniform(0.03, 0.06)
+    dt = sphere(d, (s, s, s * 0.35), M["dot"], seg=16, name="dot")
+    dt.rotation_mode = "QUATERNION"
+    dt.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(Vector((d.x / 0.55 ** 2, d.y / 0.55 ** 2, d.z / 0.36 ** 2)).normalized())
+    dt.parent = CAP
+CAP_POS = Vector((HX, HY, 0.95))
+CAP.location = CAP_POS
+
+# ---------- hedgehog ----------
+HOG = group("HOG")
+body = sphere((0, 0, 0.12), (0.13, 0.15, 0.12), M["fur"], name="body")
+face = sphere((0, -0.12, 0.13), (0.085, 0.07, 0.075), M["face"], name="face")
+eyes = []
+for sx in (-1, 1):
+    eyes.append(sphere((0.04 * sx, -0.185, 0.155), (0.022, 0.012, 0.026), M["eye"], name="eye"))
+    eyes.append(sphere((0.034 * sx + 0.005, -0.196, 0.168), (0.007, 0.004, 0.007), M["hi"], name="hi"))
+    eyes.append(sphere((0.062 * sx, -0.17, 0.115), (0.018, 0.008, 0.01), M["cheek"], name="cheek"))
+    sphere((0.07 * sx, -0.06, 0.03), (0.03, 0.04, 0.02), M["face"], name="foot").parent = HOG
+    sphere((0.09 * sx, -0.08, 0.2), (0.02, 0.012, 0.025), M["face"], name="ear").parent = HOG
+nose = sphere((0, -0.2, 0.125), (0.014, 0.01, 0.011), M["nose"], name="nose")
+spikes = []
+for i in range(160):
+    th = random.uniform(0.0, 1.9); ph = random.uniform(0, 2 * math.pi)
+    n = Vector((math.sin(th) * math.cos(ph), math.sin(th) * math.sin(ph), math.cos(th)))
+    if n.y < -0.35:
+        continue
+    p = Vector((n.x * 0.12, n.y * 0.14, n.z * 0.11 + 0.12))
+    bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=0.016, radius2=0.0, depth=0.075, location=p + n * 0.03)
+    c = bpy.context.object; c.rotation_mode = "QUATERNION"
+    c.rotation_quaternion = Vector((0, 0, 1)).rotation_difference((n + Vector((0, 0.35, 0.1))).normalized())
+    put(c, M["spike"]); spikes.append(c)
+tear = sphere((0.065, -0.19, 0.12), (0.008, 0.006, 0.012), M["tear"], name="tear")
+parent([body, face, nose, tear] + eyes + spikes, HOG)
+
+# ---------- pink tweezers ----------
+TW = group("TWEEZERS")
+for sx in (-1, 1):
+    arm = box((0.018 * sx, 0, 0.9), (0.03, 0.012, 1.8), M["pink"], rot=(0, math.radians(-1.2 * sx), 0), name="arm", bevel=0.004)
+    tip = box((0.004 * sx, 0, 0.03), (0.012, 0.008, 0.08), M["steel"], name="tip")
+    arm.parent = TW; tip.parent = TW
+TW.rotation_euler = (math.radians(-25), math.radians(35), math.radians(15))
+
+# ---------- lights / world / camera ----------
+w = bpy.data.worlds.new("w"); sc.world = w; w.use_nodes = True
+bg = w.node_tree.nodes["Background"]
+
+bpy.ops.object.light_add(type="AREA", location=(2.2, -2.0, 3.0))
+key = bpy.context.object; key.data.size = 1.5
+key.rotation_euler = (Vector((0, 0.2, 0.5)) - key.location).to_track_quat("-Z", "Y").to_euler()
+bpy.ops.object.light_add(type="AREA", location=(-2.5, 2.5, 2.0))
+rim = bpy.context.object; rim.data.size = 2
+rim.rotation_euler = (Vector((0, 0.2, 0.5)) - rim.location).to_track_quat("-Z", "Y").to_euler()
+bpy.ops.object.light_add(type="POINT", location=(HX + 0.0, HY - 0.05, 0.6))
+inner = bpy.context.object; inner.data.energy = 0; inner.data.color = (1, 0.6, 0.25); inner.data.shadow_soft_size = 0.1
+bpy.ops.object.light_add(type="POINT", location=(HX - 0.22, HY - 0.4, 0.72))
+winL = bpy.context.object; winL.data.energy = 0; winL.data.color = (1, 0.6, 0.25); winL.data.shadow_soft_size = 0.1
+
+bpy.ops.object.camera_add(location=(0.55, -3.3, 2.15))
+cam = bpy.context.object; sc.camera = cam
+cam.data.lens = 50
+target = Vector((0.0, 0.05, 0.5))
+cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
+cam.data.dof.use_dof = True
+cam.data.dof.focus_distance = (target - cam.location).length
+cam.data.dof.aperture_fstop = 1.6
+
+# ---------- render settings ----------
+sc.render.engine = "CYCLES"
+sc.cycles.device = "CPU"
+sc.cycles.samples = int(os.environ.get("SAMPLES", "48"))
+sc.cycles.use_denoising = True
+sc.cycles.max_bounces = 6
+sc.render.resolution_x = 1080; sc.render.resolution_y = 1920
+sc.render.resolution_percentage = int(os.environ.get("PCT", "50"))
+sc.render.film_transparent = False
+sc.view_settings.view_transform = "AgX"
+sc.view_settings.look = "AgX - Medium High Contrast"
+sc.render.image_settings.file_format = "PNG"
+
+def vis(objs, on):
+    for o in objs:
+        o.hide_render = not on
+        for c in o.children_recursive:
+            c.hide_render = not on
+
+def stage(n):
+    # 1 = problem (dusk, broken log, sad hedgehog, empty spot)
+    # 2 = building (stones + wall, tweezers lowering cap)
+    # 3 = night, done, window glowing, happy hedgehog at door
+    house_parts = [WALL, BAND, DOOR, DOORF, WFRAME, WGLASS, bx1, bx2]
+    vis(STONES, n >= 2)
+    vis(house_parts, n >= 2)
+    vis([CAP], n >= 2)
+    vis([WGLASS_ON, DOOROPEN], n == 3)
+    vis([WGLASS], n < 3)
+    vis([DOOR], n < 3)
+    vis([tear], n == 1)
+    vis([TW], n == 2)
+    vis([LOG], True)
+    if n == 1:
+        HOG.location = (-0.3, 0.05, 0.25); HOG.rotation_euler = (math.radians(12), 0, math.radians(-15))
+        bg.inputs["Color"].default_value = (0.35, 0.2, 0.12, 1); bg.inputs["Strength"].default_value = 0.25
+        key.data.energy = 420; key.data.color = (1, 0.62, 0.35)
+        rim.data.energy = 120; rim.data.color = (0.5, 0.55, 1)
+        inner.data.energy = 0; winL.data.energy = 0; lampLight.data.energy = 2
+    elif n == 2:
+        HOG.location = (-0.45, -0.2, 0.25); HOG.rotation_euler = (0, 0, math.radians(30))
+        CAP.location = CAP_POS + Vector((0.05, -0.05, 0.35)); CAP.rotation_euler = (math.radians(8), math.radians(-6), 0)
+        TW.location = CAP.location + Vector((0.5, -0.05, 0.25))
+        bg.inputs["Color"].default_value = (0.3, 0.17, 0.12, 1); bg.inputs["Strength"].default_value = 0.2
+        key.data.energy = 330; key.data.color = (1, 0.55, 0.3)
+        rim.data.energy = 140; rim.data.color = (0.45, 0.5, 1)
+        inner.data.energy = 0; winL.data.energy = 0; lampLight.data.energy = 4
+    else:
+        HOG.location = (HX + 0.07, HY - 0.43, 0.25); HOG.rotation_euler = (math.radians(-5), 0, math.radians(8))
+        CAP.location = CAP_POS; CAP.rotation_euler = (0, 0, 0)
+        bg.inputs["Color"].default_value = (0.05, 0.07, 0.18, 1); bg.inputs["Strength"].default_value = 0.25
+        key.data.energy = 90; key.data.color = (0.55, 0.6, 1)
+        rim.data.energy = 120; rim.data.color = (0.4, 0.5, 1)
+        inner.data.energy = 25; winL.data.energy = 8; lampLight.data.energy = 8
+    # sad vs happy eyes (squash)
+    for e in eyes:
+        if e.name.startswith("eye"):
+            e.scale.z = 0.016 if n == 1 else 0.026
+
+for n in (1, 2, 3):
+    stage(n)
+    sc.render.filepath = os.path.join(OUT, f"still_{n}.png")
+    bpy.ops.render.render(write_still=True)
+    print("RENDERED", n, flush=True)
