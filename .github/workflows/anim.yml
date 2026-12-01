@@ -1,22 +1,33 @@
 name: saw-anim
 on:
   workflow_dispatch:
+    inputs:
+      samples:
+        description: 'cycles samples'
+        default: '32'
+      pct:
+        description: 'resolution percent'
+        default: '50'
+      out:
+        description: 'output name'
+        default: 'anim25_preview'
 permissions:
   contents: write
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 150
     strategy:
       fail-fast: false
+      max-parallel: 20
       matrix:
-        part: [1, 2, 3, 4, 5, 6]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
     steps:
       - uses: actions/checkout@v4
       - name: Install Blender 4.3
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libxkbcommon0 libsm6 > /dev/null
-          sleep $(( ${{ matrix.part }} * 4 ))
+          sleep $(( ${{ matrix.part }} * 2 ))
           F=blender-4.3.2-linux-x64.tar.xz
           for i in 1 2 3 4 5; do
             for U in https://download.blender.org/release/Blender4.3/$F https://mirrors.ocf.berkeley.edu/blender/release/Blender4.3/$F https://ftp.halifax.rwth-aachen.de/blender/release/Blender4.3/$F; do
@@ -28,12 +39,13 @@ jobs:
       - name: Render frames
         env:
           MODE: anim
-          SAMPLES: '32'
-          PCT: '50'
+          SAMPLES: ${{ github.event.inputs.samples }}
+          PCT: ${{ github.event.inputs.pct }}
         run: |
-          START=$(( (${{ matrix.part }} - 1) * 20 + 1 ))
-          END=$(( ${{ matrix.part }} * 20 ))
+          START=$(( (${{ matrix.part }} - 1) * 15 + 1 ))
+          END=$(( ${{ matrix.part }} * 15 ))
           START=$START END=$END ./blender-4.3.2-linux-x64/blender -b -noaudio -P saw/scene.py -- frames
+          ls frames | wc -l
       - uses: actions/upload-artifact@v4
         with:
           name: frames-${{ matrix.part }}
@@ -51,13 +63,13 @@ jobs:
       - name: Build video
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
-          ls frames | head; ls frames | wc -l
+          ls frames | wc -l
           python3 saw/audio.py audio.wav
-          ffmpeg -y -framerate 12 -i frames/%04d.png -i audio.wav -vf "scale=1080:1920:flags=lanczos,format=yuv420p" -c:v libx264 -crf 18 -r 24 -c:a aac -b:a 160k -shortest saw/anim_preview.mp4
+          ffmpeg -y -framerate 12 -i frames/%04d.png -i audio.wav -vf "scale=1080:1920:flags=lanczos,format=yuv420p" -c:v libx264 -crf 18 -r 24 -c:a aac -b:a 160k -shortest saw/${{ github.event.inputs.out }}.mp4
       - name: Commit video
         run: |
           git config user.name "render-bot"
           git config user.email "render-bot@users.noreply.github.com"
-          git add saw/anim_preview.mp4
-          git commit -m "saw anim preview [skip ci]" || echo "nothing"
-          git pull --rebase origin main && git push
+          git add saw/${{ github.event.inputs.out }}.mp4
+          git commit -m "saw ${{ github.event.inputs.out }} [skip ci]" || echo "nothing"
+          for i in 1 2 3; do git pull --rebase origin main && git push && break; sleep 5; done
