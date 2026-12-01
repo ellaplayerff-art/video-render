@@ -84,6 +84,27 @@ def parent(objs, p):
     for o in objs:
         o.parent = p
 
+from mathutils import noise as _noise
+def rock(loc, size, m, name="rock", jag=0.22):
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3, radius=1, location=loc)
+    o = bpy.context.object; o.name = name
+    off = Vector((random.uniform(0, 60), random.uniform(0, 60), random.uniform(0, 60)))
+    for v in o.data.vertices:
+        n = _noise.noise(v.co * 1.4 + off)
+        v.co = v.co * (1 + jag * n + random.uniform(-0.025, 0.025))
+    o.scale = size
+    o.rotation_euler = (random.uniform(-.25, .25), random.uniform(-.25, .25), random.uniform(0, 6.28))
+    sub = o.modifiers.new("sub", "SUBSURF"); sub.levels = 1; sub.render_levels = 2
+    return put(o, m)
+
+def rock_mat(name, c1, c2, rough=0.72):
+    m = noise_mat(name, c1, c2, 7, rough)
+    nt = m.node_tree; b = nt.nodes["Principled BSDF"]
+    n2 = nt.nodes.new("ShaderNodeTexNoise"); n2.inputs["Scale"].default_value = 55; n2.inputs["Detail"].default_value = 8
+    bp = nt.nodes.new("ShaderNodeBump"); bp.inputs["Strength"].default_value = 0.35; bp.inputs["Distance"].default_value = 0.01
+    nt.links.new(n2.outputs["Fac"], bp.inputs["Height"]); nt.links.new(bp.outputs["Normal"], b.inputs["Normal"])
+    return m
+
 # ---------- materials ----------
 M = {}
 M["table"] = wood_mat("table", (0.16, 0.06, 0.02), (0.55, 0.26, 0.09), 2.5, 9.0)
@@ -95,7 +116,10 @@ M["leaf"] = mat("leaf", (0.8, 0.17, 0.01), 0.6)
 M["stem"] = noise_mat("stem", (0.78, 0.68, 0.52), (0.92, 0.84, 0.7), 18, 0.7)
 M["cap"] = noise_mat("cap", (0.55, 0.03, 0.02), (0.8, 0.07, 0.04), 6, 0.45)
 M["dot"] = mat("dot", (0.95, 0.93, 0.88), 0.5)
-M["stone"] = noise_mat("stone", (0.32, 0.3, 0.28), (0.55, 0.52, 0.48), 12, 0.75)
+M["stone"] = rock_mat("stone", (0.3, 0.28, 0.25), (0.55, 0.52, 0.47))
+M["stoneB"] = rock_mat("stoneB", (0.33, 0.26, 0.2), (0.6, 0.51, 0.4))
+M["stoneC"] = rock_mat("stoneC", (0.17, 0.16, 0.15), (0.38, 0.36, 0.33))
+STONE_MATS = [M["stone"], M["stoneB"], M["stoneC"]]
 M["plank"] = wood_mat("plank", (0.22, 0.11, 0.05), (0.45, 0.25, 0.11), 8, 3)
 M["glass_off"] = mat("glass_off", (0.08, 0.06, 0.05), 0.2)
 M["glass_on"] = mat("glass_on", (0.15, 0.1, 0.06), 0.3, emit=(1, 0.62, 0.25), estr=12)
@@ -156,16 +180,18 @@ def star_leaf(loc, r):
     o.data.materials.append(M["leaf"]); return o
 for i in range(80):
     star_leaf((random.uniform(-1.12, 1.12), random.uniform(-1.12, 1.12), 0.325 + random.uniform(0, 0.02)), random.uniform(0.03, 0.05))
-# pebbles path
-for i in range(18):
-    t = i / 17
-    x = 0.1 + 0.45 * t + random.uniform(-0.05, 0.05); y = -0.15 - 0.8 * t + random.uniform(-0.04, 0.04)
-    s = random.uniform(0.035, 0.055)
-    sphere((x, y, 0.31), (s, s * 1.2, s * 0.45), M["stone"], seg=12, name="pebble")
+# pebbles path (irregular real rocks, scattered, half sunk)
+PEBBLES = []
+for i in range(22):
+    t = i / 21
+    x = 0.1 + 0.45 * t + 0.06 * math.sin(t * 5) + random.uniform(-0.07, 0.07)
+    y = -0.2 - 0.78 * t + random.uniform(-0.05, 0.05)
+    sz = random.uniform(0.03, 0.058)
+    PEBBLES.append(rock((x, y, 0.315), (sz, sz * random.uniform(0.8, 1.3), sz * 0.5), random.choice(STONE_MATS), name="pebble", jag=0.18))
 
 # lantern post (like reference)
-cyl((-0.85, -0.75, 0.38), 0.015, 0.28, M["lampMetal"], name="lampPost")
-box((-0.85, -0.75, 0.56), (0.09, 0.09, 0.1), M["lampMetal"], name="lampBox")
+LPOST = cyl((-0.85, -0.75, 0.38), 0.015, 0.28, M["lampMetal"], name="lampPost")
+LBOX = box((-0.85, -0.75, 0.56), (0.09, 0.09, 0.1), M["lampMetal"], name="lampBox")
 lampGlow = sphere((-0.85, -0.75, 0.56), (0.035, 0.035, 0.04), M["lampOn"], name="lampGlow")
 bpy.ops.object.light_add(type="POINT", location=(-0.85, -0.75, 0.56))
 lampLight = bpy.context.object; lampLight.data.energy = 6; lampLight.data.color = (1, 0.65, 0.3); lampLight.data.shadow_soft_size = 0.05
@@ -184,11 +210,11 @@ STONES = []
 for i in range(16):
     a = i / 16 * 2 * math.pi
     s = random.uniform(0.075, 0.095)
-    STONES.append(sphere((HX + math.cos(a) * 0.33, HY + math.sin(a) * 0.33, 0.3), (s, s * 1.1, s * 0.75), M["stone"], seg=16, name="ringStone"))
+    STONES.append(rock((HX + math.cos(a) * 0.33, HY + math.sin(a) * 0.33, 0.3), (s, s * 1.1, s * 0.75), random.choice(STONE_MATS), name="ringStone"))
 for i in range(12):
     a = (i + 0.5) / 12 * 2 * math.pi
     s = random.uniform(0.065, 0.08)
-    STONES.append(sphere((HX + math.cos(a) * 0.31, HY + math.sin(a) * 0.31, 0.42), (s, s * 1.1, s * 0.7), M["stone"], seg=16, name="ringStone2"))
+    STONES.append(rock((HX + math.cos(a) * 0.31, HY + math.sin(a) * 0.31, 0.42), (s, s * 1.1, s * 0.7), random.choice(STONE_MATS), name="ringStone2"))
 
 WALL = cyl((HX, HY, 0.62), 0.3, 0.6, M["stem"], v=48, name="wall", r2=0.27)
 # planks (wood band + door)
@@ -204,7 +230,7 @@ bx1 = box((HX - 0.165, HY - 0.262, 0.72), (0.012, 0.01, 0.12), M["plank"], rot=(
 bx2 = box((HX - 0.165, HY - 0.262, 0.72), (0.12, 0.01, 0.012), M["plank"], rot=(0, 0, math.radians(-35)), name="winBar2")
 
 # cap
-CAP = group("CAP")
+CAP = group("CAP"); DOTS = []
 bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=32, location=(0, 0, 0))
 cap = bpy.context.object; cap.name = "cap"
 import bmesh
@@ -221,7 +247,7 @@ for i in range(22):
     dt = sphere(d, (s, s, s * 0.35), M["dot"], seg=16, name="dot")
     dt.rotation_mode = "QUATERNION"
     dt.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(Vector((d.x / 0.55 ** 2, d.y / 0.55 ** 2, d.z / 0.36 ** 2)).normalized())
-    dt.parent = CAP
+    dt.parent = CAP; DOTS.append(dt)
 CAP_POS = Vector((HX, HY, 0.95))
 CAP.location = CAP_POS
 
@@ -359,14 +385,16 @@ for n in ((1, 2, 3) if MODE == "stills" else ()):
     bpy.ops.render.render(write_still=True)
     print("RENDERED", n, flush=True)
 
-# ================= ANIMATION (MODE=anim) =================
+# ================= ANIMATION (MODE=anim) — 25 s timelapse =================
 if MODE == "anim":
-    FPS = 12
-    sc.render.fps = FPS; sc.frame_start = 1; sc.frame_end = 120
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import timing as T
+    sc.render.fps = T.FPS; sc.frame_start = 1; sc.frame_end = T.END
     sc.cycles.samples = int(os.environ.get("SAMPLES", "32"))
+    HOG.scale = (1.6, 1.6, 1.6)
 
-    def kf(o, path, f, val, interp=None):
-        setattr(o, path, val) if not isinstance(val, (tuple, list, Vector)) else setattr(o, path, tuple(val))
+    def kf(o, path, f, val):
+        setattr(o, path, tuple(val) if isinstance(val, (tuple, list, Vector)) else val)
         o.keyframe_insert(data_path=path, frame=f)
 
     def knode(sock, f, val):
@@ -377,88 +405,128 @@ if MODE == "anim":
         kf(o, "scale", 1, (0, 0, 0)); kf(o, "scale", max(1, f - 1), (0, 0, 0))
         kf(o, "scale", f + grow // 2, t * 1.18); kf(o, "scale", f + grow, t)
 
+    def drop(o, f, h=0.25):
+        # stone falls from tweezers height and settles (ASMR click)
+        p = o.location.copy(); t = o.scale.copy()
+        kf(o, "scale", 1, (0, 0, 0)); kf(o, "scale", max(1, f - 3), (0, 0, 0)); kf(o, "scale", f - 2, t)
+        kf(o, "location", f - 2, p + Vector((0, 0, h))); kf(o, "location", f, p)
+        kf(o, "location", f + 1, p + Vector((0, 0, 0.012))); kf(o, "location", f + 2, p)
+
     def grow_z(o, f, target, dur=6):
         t = Vector(target)
         kf(o, "scale", 1, (t.x, t.y, 0)); kf(o, "scale", f, (t.x, t.y, 0))
-        kf(o, "scale", f + dur - 1, (t.x, t.y, t.z * 1.08)); kf(o, "scale", f + dur, t)
+        kf(o, "scale", f + dur - 1, (t.x, t.y, t.z * 1.06)); kf(o, "scale", f + dur, t)
 
     def origin_bottom(o, z):
         sc.cursor.location = (o.location.x, o.location.y, z)
         bpy.ops.object.select_all(action="DESELECT"); o.select_set(True); bpy.context.view_layer.objects.active = o
         bpy.ops.object.origin_set(type="ORIGIN_CURSOR")
 
-    # unused still-only pieces
-    for o in (WGLASS,):
-        o.hide_render = True
-    vis([TW], True); vis([CAP], True); vis(STONES, True); vis([WGLASS_ON], True)
+    WGLASS.hide_render = True
+    vis([TW], True); vis([CAP], True); vis(STONES, True); vis([WGLASS_ON], True); vis([DOOROPEN], True)
 
-    # --- stones pop in one by one (2-4 s) ---
-    stone_frames = []
-    for i, st in enumerate(STONES):
-        f = 27 + int(i * 0.72)
-        pop(st, f, st.scale.copy()); stone_frames.append(f)
-    # --- walls / door / window grow (4-5 s) ---
+    # --- tweezers pecking ---
+    TWK = {}
+    def tw_at(f, p, lift=0.28):
+        TWK[f - 2] = p + Vector((0, 0, lift)); TWK[f] = p + Vector((0, 0, 0.05))
+    out = Vector((1.6, -0.7, 2.6))
+
+    # pebbles path
+    for i, (pb, f) in enumerate(zip(PEBBLES, T.PEB)):
+        drop(pb, f, 0.18)
+        if i % 2 == 0: tw_at(f, pb.location)
+    # ring stones one by one
+    for i, (st, f) in enumerate(zip(STONES, T.RING)):
+        drop(st, f, 0.25)
+        if i % 2 == 0: tw_at(f, st.location)
+    # walls / door / window
     origin_bottom(WALL, 0.32)
-    grow_z(WALL, 47, WALL.scale.copy(), 7)
-    for o, f in ((BAND, 52), (DOOR, 54), (DOORF, 56), (WFRAME, 56), (WGLASS_ON, 57), (bx1, 58), (bx2, 58)):
+    grow_z(WALL, T.WALL, WALL.scale.copy(), T.WALL_DUR)
+    TWK[T.WALL + 4] = WALL.location + Vector((0.32, -0.2, 0.45)); TWK[T.WALL + T.WALL_DUR] = WALL.location + Vector((0.3, -0.2, 0.62))
+    for o, f in ((BAND, T.BAND), (DOOR, T.DOOR), (DOORF, T.DOORTOP), (WFRAME, T.WINF), (WGLASS_ON, T.WING), (bx1, T.BARS), (bx2, T.BARS + 1)):
         pop(o, f, o.scale.copy(), 4)
-    DOOROPEN.hide_render = False
-    kf(DOOROPEN, "scale", 1, (0, 0, 0)); kf(DOOROPEN, "scale", 89, (0, 0, 0)); kf(DOOROPEN, "scale", 92, (1, 1, 1))
-    kf(DOOR, "scale", 89, DOOR.scale.copy()); kf(DOOR, "scale", 92, (0, 0, 0))
+    tw_at(T.DOOR, DOOR.location + Vector((0, -0.03, 0.12))); tw_at(T.WINF, WFRAME.location + Vector((0, -0.04, 0.05)))
+    tw_at(T.BARS, WFRAME.location + Vector((0, -0.05, 0.06)))
+    # door opens at night (fix: keep the light panel's own scale)
+    d0 = DOOROPEN.scale.copy()
+    kf(DOOROPEN, "scale", 1, (0, 0, 0)); kf(DOOROPEN, "scale", T.LIGHTS - 3, (0, 0, 0)); kf(DOOROPEN, "scale", T.LIGHTS, d0)
+    kf(DOOR, "scale", T.LIGHTS - 3, DOOR.scale.copy()); kf(DOOR, "scale", T.LIGHTS, (0.02, 1, 1))
 
-    # --- tweezers ---
-    TOFF = Vector((0.0, 0.0, 0.06))
-    out = Vector((1.6, -0.7, 2.4))
-    kf(TW, "location", 1, STONES[0].location + out); kf(TW, "location", 25, STONES[0].location + out)
-    for i in range(0, len(STONES), 3):
-        kf(TW, "location", stone_frames[i], STONES[i].location + TOFF + Vector((0, 0, 0.06)))
-    kf(TW, "location", 49, WALL.location + Vector((0.2, -0.25, 0.65)))
-    kf(TW, "location", 57, WFRAME.location + Vector((0, -0.05, 0.08)))
-    # cap carried in
-    c_hi = CAP_POS + Vector((0.1, -0.1, 1.3)); c_lo = CAP_POS + Vector((0, 0, 0.04))
+    # cap carried in by tweezers, lands with squash
+    c_hi = CAP_POS + Vector((0.1, -0.1, 1.2)); c_lo = CAP_POS + Vector((0, 0, 0.04))
     capT = Vector((0.12, -0.08, 0.34))
-    kf(CAP, "location", 1, c_hi + Vector((0, 0, 3))); kf(CAP, "location", 60, c_hi + Vector((0, 0, 1.5)))
-    kf(CAP, "location", 64, c_hi); kf(CAP, "location", 77, c_lo); kf(CAP, "location", 80, CAP_POS)
-    kf(CAP, "rotation_euler", 64, (math.radians(10), math.radians(-8), 0)); kf(CAP, "rotation_euler", 78, (0, 0, 0))
-    kf(CAP, "scale", 79, (1, 1, 1)); kf(CAP, "scale", 81, (1.07, 1.07, 0.9)); kf(CAP, "scale", 84, (1, 1, 1))
-    kf(TW, "location", 60, c_hi + Vector((0, 0, 1.5)) + capT)
-    kf(TW, "location", 64, c_hi + capT); kf(TW, "location", 77, c_lo + capT); kf(TW, "location", 80, CAP_POS + capT)
-    kf(TW, "location", 82, CAP_POS + capT + Vector((0, 0, 0.05)))
-    kf(TW, "location", 92, CAP_POS + capT + out)
+    kf(CAP, "location", 1, c_hi + Vector((0, 0, 4))); kf(CAP, "location", T.CAP_IN, c_hi + Vector((0, 0, 1.6)))
+    kf(CAP, "location", T.CAP_IN + 8, c_hi); kf(CAP, "location", T.CAP_LAND - 4, c_lo); kf(CAP, "location", T.CAP_LAND, CAP_POS)
+    kf(CAP, "rotation_euler", T.CAP_IN + 8, (math.radians(10), math.radians(-8), math.radians(-20))); kf(CAP, "rotation_euler", T.CAP_LAND - 2, (0, 0, 0))
+    kf(CAP, "scale", T.CAP_LAND - 1, (1, 1, 1)); kf(CAP, "scale", T.CAP_LAND + 1, (1.07, 1.07, 0.9)); kf(CAP, "scale", T.CAP_LAND + 4, (1, 1, 1))
+    TWK[T.CAP_IN] = c_hi + Vector((0, 0, 1.6)) + capT; TWK[T.CAP_IN + 8] = c_hi + capT
+    TWK[T.CAP_LAND - 4] = c_lo + capT; TWK[T.CAP_LAND] = CAP_POS + capT
+    # dots placed one by one
+    for i, (dt, f) in enumerate(zip(DOTS, T.DOTS)):
+        pop(dt, f, dt.scale.copy(), 3)
+        if i % 2 == 0: tw_at(f, CAP_POS + dt.location, 0.2)
+    # lantern
+    for o in (LPOST, LBOX, lampGlow):
+        pop(o, T.LAMP, o.scale.copy(), 4)
+    tw_at(T.LAMP, LBOX.location + Vector((0, 0, 0.04)))
+
+    # write tweezer keys (sorted, de-duplicated)
+    TWK[1] = PEBBLES[0].location + out
+    TWK[T.PEB[0] - 6] = PEBBLES[0].location + out
+    TWK[T.TW_OUT] = CAP_POS + capT + out
+    last = -10
+    for f in sorted(TWK):
+        if f - last < 1: continue
+        kf(TW, "location", f, TWK[f]); last = f
 
     # --- hedgehog ---
-    P1 = Vector((-0.35, 0.15, 0.3)); P2 = Vector((-0.45, -0.2, 0.3)); P3 = Vector((HX + 0.07, HY - 0.45, 0.3))
-    for f in range(1, 25):
+    P1 = Vector((-0.35, 0.15, 0.3)); P2 = Vector((-0.5, -0.25, 0.3)); P3 = Vector((HX + 0.07, HY - 0.58, 0.3))
+    for f in range(1, T.CUT):
         kf(HOG, "location", f, P1 + Vector((0.005 * (1 if f % 2 else -1), 0, 0)))
-    kf(HOG, "rotation_euler", 24, (math.radians(12), 0, math.radians(-15)))
-    kf(HOG, "location", 25, P2); kf(HOG, "rotation_euler", 25, (0, 0, math.radians(30)))
-    kf(HOG, "location", 88, P2); kf(HOG, "rotation_euler", 88, (0, 0, math.radians(30)))
-    kf(HOG, "rotation_euler", 90, (0, 0, math.radians(-40)))
-    for k, f in enumerate(range(90, 109, 3)):
-        t = (f - 90) / 18
-        p = P2.lerp(P3, t) + Vector((0, 0, 0.05 if k % 2 else 0))
-        kf(HOG, "location", f, p)
-    kf(HOG, "location", 109, P3); kf(HOG, "rotation_euler", 109, (math.radians(-5), 0, math.radians(8)))
-    kf(HOG, "location", 113, P3 + Vector((0, 0, 0.04))); kf(HOG, "location", 116, P3); kf(HOG, "location", 119, P3 + Vector((0, 0, 0.03)))
+    kf(HOG, "rotation_euler", T.CUT - 1, (math.radians(12), 0, math.radians(-15)))
+    kf(HOG, "location", T.CUT, P2); kf(HOG, "location", T.WALK0, P2)
+    # watches the build, turning head
+    for f, rz in ((T.CUT, 30), (T.RING[10], 10), (T.WALL, 35), (T.CAP_LAND, 25), (T.DOTS[-1], 15), (T.WALK0 - 2, 20)):
+        kf(HOG, "rotation_euler", f, (0, 0, math.radians(rz)))
+    kf(HOG, "rotation_euler", T.WALK0, (0, 0, math.radians(-45)))
+    steps = list(range(T.WALK0, T.WALK1 + 1, 3))
+    for k, f in enumerate(steps):
+        t = (f - T.WALK0) / (T.WALK1 - T.WALK0)
+        kf(HOG, "location", f, P2.lerp(P3, t) + Vector((0, 0, 0.05 if k % 2 else 0)))
+    kf(HOG, "location", T.WALK1, P3); kf(HOG, "rotation_euler", T.WALK1, (math.radians(-5), 0, math.radians(8)))
+    for f in range(T.WALK1 + 3, T.END, 6):
+        kf(HOG, "location", f, P3 + Vector((0, 0, 0.05))); kf(HOG, "location", f + 3, P3)
     for e in eyes:
         if e.name.startswith("eye"):
             s0 = e.scale.copy()
-            kf(e, "scale", 1, (s0.x, s0.y, 0.02)); kf(e, "scale", 86, (s0.x, s0.y, 0.02)); kf(e, "scale", 90, (s0.x, s0.y, 0.034))
-    kf(tear, "scale", 1, tear.scale.copy()); kf(tear, "scale", 24, tear.scale.copy()); kf(tear, "scale", 25, (0, 0, 0))
+            kf(e, "scale", 1, (s0.x, s0.y, 0.02)); kf(e, "scale", T.EYES - 3, (s0.x, s0.y, 0.02)); kf(e, "scale", T.EYES, (s0.x, s0.y, 0.034))
+    kf(tear, "scale", 1, tear.scale.copy()); kf(tear, "scale", T.CUT - 1, tear.scale.copy()); kf(tear, "scale", T.CUT, (0, 0, 0))
 
-    # --- camera ---
+    # --- camera: close-up -> slow orbiting wide -> push-in at night ---
     def camkey(f, loc, tgt, lens, fs):
         camset(loc, tgt, lens, fs)
         cam.keyframe_insert("location", frame=f); cam.keyframe_insert("rotation_euler", frame=f)
         cam.data.keyframe_insert("lens", frame=f)
         cam.data.dof.keyframe_insert("focus_distance", frame=f); cam.data.dof.keyframe_insert("aperture_fstop", frame=f)
-    camkey(1, (-0.03, -1.2, 0.62), (-0.38, 0.18, 0.4), 50, 1.8)
-    camkey(24, (-0.1, -0.98, 0.55), (-0.38, 0.18, 0.4), 50, 1.8)
-    camkey(25, (0.35, -3.6, 3.4), (0.0, 0.05, 0.35), 35, 4.0)
-    camkey(84, (0.3, -3.3, 3.1), (0.0, 0.1, 0.4), 35, 4.0)
-    camkey(120, (0.22, -2.3, 1.75), (0.03, 0.12, 0.45), 40, 2.6)
+    camkey(1, (-0.05, -1.4, 0.72), (-0.38, 0.18, 0.45), 50, 1.8)
+    camkey(T.CUT - 1, (-0.12, -1.15, 0.64), (-0.38, 0.18, 0.45), 50, 1.8)
+    camkey(T.CUT, (0.45, -3.5, 3.3), (0.0, 0.05, 0.35), 35, 4.0)
+    camkey(T.F(9.0), (-0.25, -3.4, 3.1), (0.0, 0.05, 0.4), 35, 4.0)
+    camkey(T.F(15.0), (0.3, -3.3, 3.2), (0.0, 0.1, 0.5), 35, 4.0)
+    camkey(T.F(18.5), (0.6, -3.0, 2.8), (0.0, 0.12, 0.5), 35, 4.0)
+    camkey(T.LIGHTS, (0.4, -2.8, 2.4), (0.02, 0.05, 0.45), 36, 3.5)
+    camkey(T.END, (0.2, -2.15, 1.5), (0.05, -0.05, 0.45), 40, 2.6)
+    # cut between close-up and wide: constant interpolation on that one gap
+    if cam.animation_data and cam.animation_data.action:
+        for fc in cam.animation_data.action.fcurves:
+            for kp in fc.keyframe_points:
+                if int(kp.co.x) == T.CUT - 1: kp.interpolation = "CONSTANT"
+    if cam.data.animation_data and cam.data.animation_data.action:
+        for fc in cam.data.animation_data.action.fcurves:
+            for kp in fc.keyframe_points:
+                if int(kp.co.x) == T.CUT - 1: kp.interpolation = "CONSTANT"
 
-    # --- light: dusk -> night ---
+    # --- light: dusk -> night, lights on ---
     def lightkey(f, bgc, bgs, ke, kc, re, li, wl, lp, ge):
         knode(bg.inputs["Color"], f, (*bgc, 1)); knode(bg.inputs["Strength"], f, bgs)
         key.data.energy = ke; key.data.color = kc; key.data.keyframe_insert("energy", frame=f); key.data.keyframe_insert("color", frame=f)
@@ -468,12 +536,14 @@ if MODE == "anim":
         lampLight.data.energy = lp; lampLight.data.keyframe_insert("energy", frame=f)
         knode(M["glass_on"].node_tree.nodes["Principled BSDF"].inputs["Emission Strength"], f, ge)
     rim.data.color = (0.45, 0.5, 1)
-    lightkey(1, (0.35, 0.2, 0.12), 0.06, 420, (1, 0.62, 0.35), 120, 0, 0, 2, 0)
-    lightkey(60, (0.3, 0.17, 0.12), 0.06, 330, (1, 0.55, 0.3), 140, 0, 0, 4, 0)
-    lightkey(88, (0.06, 0.07, 0.18), 0.08, 100, (0.55, 0.6, 1), 120, 0, 0, 8, 0)
-    lightkey(92, (0.05, 0.07, 0.18), 0.08, 90, (0.55, 0.6, 1), 120, 25, 8, 8, 12)
+    lightkey(1, (0.35, 0.2, 0.12), 0.06, 420, (1, 0.62, 0.35), 120, 0, 0, 0, 0)
+    lightkey(T.F(15.0), (0.3, 0.17, 0.12), 0.06, 330, (1, 0.55, 0.3), 140, 0, 0, 0, 0)
+    lightkey(T.NIGHT0, (0.3, 0.17, 0.12), 0.06, 330, (1, 0.55, 0.3), 140, 0, 0, 0, 0)
+    lightkey(T.NIGHT1, (0.06, 0.07, 0.18), 0.08, 100, (0.55, 0.6, 1), 120, 0, 0, 0, 0)
+    lightkey(T.LIGHTS - 2, (0.05, 0.07, 0.18), 0.08, 90, (0.55, 0.6, 1), 120, 0, 0, 0, 0)
+    lightkey(T.LIGHTS, (0.05, 0.07, 0.18), 0.08, 90, (0.55, 0.6, 1), 120, 25, 8, 8, 12)
 
-    s0 = int(os.environ.get("START", "1")); s1 = int(os.environ.get("END", "120"))
+    s0 = int(os.environ.get("START", "1")); s1 = int(os.environ.get("END", str(T.END)))
     sc.frame_start = s0; sc.frame_end = s1
     sc.render.filepath = os.path.join(OUT, "")
     bpy.ops.render.render(animation=True)
