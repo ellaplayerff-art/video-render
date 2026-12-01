@@ -91,14 +91,14 @@ M["baseSide"] = mat("baseSide", (0.012, 0.012, 0.012), 0.35)
 M["soil"] = noise_mat("soil", (0.12, 0.07, 0.03), (0.22, 0.13, 0.06), 30)
 M["moss1"] = noise_mat("moss1", (0.18, 0.22, 0.03), (0.42, 0.42, 0.06), 25)
 M["moss2"] = noise_mat("moss2", (0.25, 0.3, 0.05), (0.55, 0.5, 0.1), 25)
-M["leaf"] = mat("leaf", (0.95, 0.3, 0.03), 0.5)
+M["leaf"] = mat("leaf", (0.8, 0.17, 0.01), 0.6)
 M["stem"] = noise_mat("stem", (0.78, 0.68, 0.52), (0.92, 0.84, 0.7), 18, 0.7)
 M["cap"] = noise_mat("cap", (0.55, 0.03, 0.02), (0.8, 0.07, 0.04), 6, 0.45)
 M["dot"] = mat("dot", (0.95, 0.93, 0.88), 0.5)
 M["stone"] = noise_mat("stone", (0.32, 0.3, 0.28), (0.55, 0.52, 0.48), 12, 0.75)
 M["plank"] = wood_mat("plank", (0.22, 0.11, 0.05), (0.45, 0.25, 0.11), 8, 3)
 M["glass_off"] = mat("glass_off", (0.08, 0.06, 0.05), 0.2)
-M["glass_on"] = mat("glass_on", (1, 0.7, 0.3), 0.3, emit=(1, 0.62, 0.25), estr=12)
+M["glass_on"] = mat("glass_on", (0.15, 0.1, 0.06), 0.3, emit=(1, 0.62, 0.25), estr=12)
 M["log"] = noise_mat("log", (0.14, 0.08, 0.04), (0.3, 0.18, 0.08), 14, 0.85)
 M["logIn"] = noise_mat("logIn", (0.35, 0.22, 0.1), (0.5, 0.33, 0.16), 20, 0.9)
 M["fur"] = noise_mat("fur", (0.82, 0.66, 0.5), (0.95, 0.82, 0.66), 50, 0.7)
@@ -351,8 +351,130 @@ def stage(n):
         if e.name.startswith("eye"):
             e.scale.z = 0.02 if n == 1 else 0.032
 
-for n in (1, 2, 3):
+HOG.scale = (1.35, 1.35, 1.35)
+MODE = os.environ.get("MODE", "stills")
+for n in ((1, 2, 3) if MODE == "stills" else ()):
     stage(n)
     sc.render.filepath = os.path.join(OUT, f"still_{n}.png")
     bpy.ops.render.render(write_still=True)
     print("RENDERED", n, flush=True)
+
+# ================= ANIMATION (MODE=anim) =================
+if MODE == "anim":
+    FPS = 12
+    sc.render.fps = FPS; sc.frame_start = 1; sc.frame_end = 120
+    sc.cycles.samples = int(os.environ.get("SAMPLES", "32"))
+
+    def kf(o, path, f, val, interp=None):
+        setattr(o, path, val) if not isinstance(val, (tuple, list, Vector)) else setattr(o, path, tuple(val))
+        o.keyframe_insert(data_path=path, frame=f)
+
+    def knode(sock, f, val):
+        sock.default_value = val; sock.keyframe_insert("default_value", frame=f)
+
+    def pop(o, f, target, grow=4):
+        t = Vector(target)
+        kf(o, "scale", 1, (0, 0, 0)); kf(o, "scale", max(1, f - 1), (0, 0, 0))
+        kf(o, "scale", f + grow // 2, t * 1.18); kf(o, "scale", f + grow, t)
+
+    def grow_z(o, f, target, dur=6):
+        t = Vector(target)
+        kf(o, "scale", 1, (t.x, t.y, 0)); kf(o, "scale", f, (t.x, t.y, 0))
+        kf(o, "scale", f + dur - 1, (t.x, t.y, t.z * 1.08)); kf(o, "scale", f + dur, t)
+
+    def origin_bottom(o, z):
+        sc.cursor.location = (o.location.x, o.location.y, z)
+        bpy.ops.object.select_all(action="DESELECT"); o.select_set(True); bpy.context.view_layer.objects.active = o
+        bpy.ops.object.origin_set(type="ORIGIN_CURSOR")
+
+    # unused still-only pieces
+    for o in (WGLASS,):
+        o.hide_render = True
+    vis([TW], True); vis([CAP], True); vis(STONES, True); vis([WGLASS_ON], True)
+
+    # --- stones pop in one by one (2-4 s) ---
+    stone_frames = []
+    for i, st in enumerate(STONES):
+        f = 27 + int(i * 0.72)
+        pop(st, f, st.scale.copy()); stone_frames.append(f)
+    # --- walls / door / window grow (4-5 s) ---
+    origin_bottom(WALL, 0.32)
+    grow_z(WALL, 47, WALL.scale.copy(), 7)
+    for o, f in ((BAND, 52), (DOOR, 54), (DOORF, 56), (WFRAME, 56), (WGLASS_ON, 57), (bx1, 58), (bx2, 58)):
+        pop(o, f, o.scale.copy(), 4)
+    DOOROPEN.hide_render = False
+    kf(DOOROPEN, "scale", 1, (0, 0, 0)); kf(DOOROPEN, "scale", 89, (0, 0, 0)); kf(DOOROPEN, "scale", 92, (1, 1, 1))
+    kf(DOOR, "scale", 89, DOOR.scale.copy()); kf(DOOR, "scale", 92, (0, 0, 0))
+
+    # --- tweezers ---
+    TOFF = Vector((0.0, 0.0, 0.06))
+    out = Vector((1.6, -0.7, 2.4))
+    kf(TW, "location", 1, STONES[0].location + out); kf(TW, "location", 25, STONES[0].location + out)
+    for i in range(0, len(STONES), 3):
+        kf(TW, "location", stone_frames[i], STONES[i].location + TOFF + Vector((0, 0, 0.06)))
+    kf(TW, "location", 49, WALL.location + Vector((0.2, -0.25, 0.65)))
+    kf(TW, "location", 57, WFRAME.location + Vector((0, -0.05, 0.08)))
+    # cap carried in
+    c_hi = CAP_POS + Vector((0.1, -0.1, 1.3)); c_lo = CAP_POS + Vector((0, 0, 0.04))
+    capT = Vector((0.12, -0.08, 0.34))
+    kf(CAP, "location", 1, c_hi + Vector((0, 0, 3))); kf(CAP, "location", 60, c_hi + Vector((0, 0, 1.5)))
+    kf(CAP, "location", 64, c_hi); kf(CAP, "location", 77, c_lo); kf(CAP, "location", 80, CAP_POS)
+    kf(CAP, "rotation_euler", 64, (math.radians(10), math.radians(-8), 0)); kf(CAP, "rotation_euler", 78, (0, 0, 0))
+    kf(CAP, "scale", 79, (1, 1, 1)); kf(CAP, "scale", 81, (1.07, 1.07, 0.9)); kf(CAP, "scale", 84, (1, 1, 1))
+    kf(TW, "location", 60, c_hi + Vector((0, 0, 1.5)) + capT)
+    kf(TW, "location", 64, c_hi + capT); kf(TW, "location", 77, c_lo + capT); kf(TW, "location", 80, CAP_POS + capT)
+    kf(TW, "location", 82, CAP_POS + capT + Vector((0, 0, 0.05)))
+    kf(TW, "location", 92, CAP_POS + capT + out)
+
+    # --- hedgehog ---
+    P1 = Vector((-0.35, 0.15, 0.3)); P2 = Vector((-0.45, -0.2, 0.3)); P3 = Vector((HX + 0.07, HY - 0.45, 0.3))
+    for f in range(1, 25):
+        kf(HOG, "location", f, P1 + Vector((0.005 * (1 if f % 2 else -1), 0, 0)))
+    kf(HOG, "rotation_euler", 24, (math.radians(12), 0, math.radians(-15)))
+    kf(HOG, "location", 25, P2); kf(HOG, "rotation_euler", 25, (0, 0, math.radians(30)))
+    kf(HOG, "location", 88, P2); kf(HOG, "rotation_euler", 88, (0, 0, math.radians(30)))
+    kf(HOG, "rotation_euler", 90, (0, 0, math.radians(-40)))
+    for k, f in enumerate(range(90, 109, 3)):
+        t = (f - 90) / 18
+        p = P2.lerp(P3, t) + Vector((0, 0, 0.05 if k % 2 else 0))
+        kf(HOG, "location", f, p)
+    kf(HOG, "location", 109, P3); kf(HOG, "rotation_euler", 109, (math.radians(-5), 0, math.radians(8)))
+    kf(HOG, "location", 113, P3 + Vector((0, 0, 0.04))); kf(HOG, "location", 116, P3); kf(HOG, "location", 119, P3 + Vector((0, 0, 0.03)))
+    for e in eyes:
+        if e.name.startswith("eye"):
+            s0 = e.scale.copy()
+            kf(e, "scale", 1, (s0.x, s0.y, 0.02)); kf(e, "scale", 86, (s0.x, s0.y, 0.02)); kf(e, "scale", 90, (s0.x, s0.y, 0.034))
+    kf(tear, "scale", 1, tear.scale.copy()); kf(tear, "scale", 24, tear.scale.copy()); kf(tear, "scale", 25, (0, 0, 0))
+
+    # --- camera ---
+    def camkey(f, loc, tgt, lens, fs):
+        camset(loc, tgt, lens, fs)
+        cam.keyframe_insert("location", frame=f); cam.keyframe_insert("rotation_euler", frame=f)
+        cam.data.keyframe_insert("lens", frame=f)
+        cam.data.dof.keyframe_insert("focus_distance", frame=f); cam.data.dof.keyframe_insert("aperture_fstop", frame=f)
+    camkey(1, (-0.03, -1.2, 0.62), (-0.38, 0.18, 0.4), 50, 1.8)
+    camkey(24, (-0.1, -0.98, 0.55), (-0.38, 0.18, 0.4), 50, 1.8)
+    camkey(25, (0.35, -3.6, 3.4), (0.0, 0.05, 0.35), 35, 4.0)
+    camkey(84, (0.3, -3.3, 3.1), (0.0, 0.1, 0.4), 35, 4.0)
+    camkey(120, (0.22, -2.3, 1.75), (0.03, 0.12, 0.45), 40, 2.6)
+
+    # --- light: dusk -> night ---
+    def lightkey(f, bgc, bgs, ke, kc, re, li, wl, lp, ge):
+        knode(bg.inputs["Color"], f, (*bgc, 1)); knode(bg.inputs["Strength"], f, bgs)
+        key.data.energy = ke; key.data.color = kc; key.data.keyframe_insert("energy", frame=f); key.data.keyframe_insert("color", frame=f)
+        rim.data.energy = re; rim.data.keyframe_insert("energy", frame=f)
+        inner.data.energy = li; inner.data.keyframe_insert("energy", frame=f)
+        winL.data.energy = wl; winL.data.keyframe_insert("energy", frame=f)
+        lampLight.data.energy = lp; lampLight.data.keyframe_insert("energy", frame=f)
+        knode(M["glass_on"].node_tree.nodes["Principled BSDF"].inputs["Emission Strength"], f, ge)
+    rim.data.color = (0.45, 0.5, 1)
+    lightkey(1, (0.35, 0.2, 0.12), 0.06, 420, (1, 0.62, 0.35), 120, 0, 0, 2, 0)
+    lightkey(60, (0.3, 0.17, 0.12), 0.06, 330, (1, 0.55, 0.3), 140, 0, 0, 4, 0)
+    lightkey(88, (0.06, 0.07, 0.18), 0.08, 100, (0.55, 0.6, 1), 120, 0, 0, 8, 0)
+    lightkey(92, (0.05, 0.07, 0.18), 0.08, 90, (0.55, 0.6, 1), 120, 25, 8, 8, 12)
+
+    s0 = int(os.environ.get("START", "1")); s1 = int(os.environ.get("END", "120"))
+    sc.frame_start = s0; sc.frame_end = s1
+    sc.render.filepath = os.path.join(OUT, "")
+    bpy.ops.render.render(animation=True)
+    print("ANIM DONE", s0, s1, flush=True)
