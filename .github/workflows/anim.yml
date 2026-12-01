@@ -1,0 +1,55 @@
+name: saw-anim
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blender 4.3
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libxkbcommon0 libsm6 > /dev/null
+          wget -q https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz
+          tar -xf blender-4.3.2-linux-x64.tar.xz
+      - name: Render frames
+        env:
+          MODE: anim
+          SAMPLES: '32'
+          PCT: '50'
+        run: |
+          START=$(( (${{ matrix.part }} - 1) * 20 + 1 ))
+          END=$(( ${{ matrix.part }} * 20 ))
+          START=$START END=$END ./blender-4.3.2-linux-x64/blender -b -noaudio -P saw/scene.py -- frames
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frames-${{ matrix.part }}
+          path: frames/
+  assemble:
+    needs: render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frames-*
+          path: frames
+          merge-multiple: true
+      - name: Build video
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          ls frames | head; ls frames | wc -l
+          python3 saw/audio.py audio.wav
+          ffmpeg -y -framerate 12 -i frames/%04d.png -i audio.wav -vf "scale=1080:1920:flags=lanczos,format=yuv420p" -c:v libx264 -crf 18 -r 24 -c:a aac -b:a 160k -shortest saw/anim_preview.mp4
+      - name: Commit video
+        run: |
+          git config user.name "render-bot"
+          git config user.email "render-bot@users.noreply.github.com"
+          git add saw/anim_preview.mp4
+          git commit -m "saw anim preview [skip ci]" || echo "nothing"
+          git pull --rebase origin main && git push
