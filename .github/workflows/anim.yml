@@ -8,6 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
+      fail-fast: false
       matrix:
         part: [1, 2, 3, 4, 5, 6]
     steps:
@@ -15,8 +16,15 @@ jobs:
       - name: Install Blender 4.3
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libxkbcommon0 libsm6 > /dev/null
-          wget -q https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz
-          tar -xf blender-4.3.2-linux-x64.tar.xz
+          sleep $(( ${{ matrix.part }} * 4 ))
+          F=blender-4.3.2-linux-x64.tar.xz
+          for i in 1 2 3 4 5; do
+            for U in https://download.blender.org/release/Blender4.3/$F https://mirrors.ocf.berkeley.edu/blender/release/Blender4.3/$F https://ftp.halifax.rwth-aachen.de/blender/release/Blender4.3/$F; do
+              wget -q -O $F "$U" && tar -tf $F > /dev/null 2>&1 && break 2
+              echo "failed $U"; sleep 5
+            done
+          done
+          tar -xf $F
       - name: Render frames
         env:
           MODE: anim
