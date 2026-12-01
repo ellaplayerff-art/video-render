@@ -26,9 +26,9 @@ def wood_mat(name, c1, c2, scale=6.0, dist=4.0):
     m = bpy.data.materials.new(name); m.use_nodes = True
     nt = m.node_tree; b = nt.nodes["Principled BSDF"]
     tc = nt.nodes.new("ShaderNodeTexCoord")
-    mp = nt.nodes.new("ShaderNodeMapping"); mp.inputs["Scale"].default_value = (1, 1, 8)
+    mp = nt.nodes.new("ShaderNodeMapping"); mp.inputs["Scale"].default_value = (0.25, 4, 1)
     w = nt.nodes.new("ShaderNodeTexWave"); w.inputs["Scale"].default_value = scale
-    w.inputs["Distortion"].default_value = dist; w.inputs["Detail"].default_value = 3
+    w.inputs["Distortion"].default_value = dist; w.inputs["Detail"].default_value = 8; w.inputs["Detail Roughness"].default_value = 0.7
     cr = nt.nodes.new("ShaderNodeValToRGB")
     cr.color_ramp.elements[0].color = (*c1, 1); cr.color_ramp.elements[1].color = (*c2, 1)
     nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
@@ -85,12 +85,12 @@ def parent(objs, p):
 
 # ---------- materials ----------
 M = {}
-M["table"] = wood_mat("table", (0.18, 0.08, 0.03), (0.42, 0.2, 0.08), 3.0, 6.0)
-M["baseSide"] = mat("baseSide", (0.03, 0.025, 0.02), 0.4)
+M["table"] = wood_mat("table", (0.16, 0.06, 0.02), (0.55, 0.26, 0.09), 2.5, 9.0)
+M["baseSide"] = mat("baseSide", (0.012, 0.012, 0.012), 0.35)
 M["soil"] = noise_mat("soil", (0.12, 0.07, 0.03), (0.22, 0.13, 0.06), 30)
 M["moss1"] = noise_mat("moss1", (0.18, 0.22, 0.03), (0.42, 0.42, 0.06), 25)
 M["moss2"] = noise_mat("moss2", (0.25, 0.3, 0.05), (0.55, 0.5, 0.1), 25)
-M["leaf"] = mat("leaf", (0.9, 0.28, 0.04), 0.5)
+M["leaf"] = mat("leaf", (0.95, 0.3, 0.03), 0.5)
 M["stem"] = noise_mat("stem", (0.78, 0.68, 0.52), (0.92, 0.84, 0.7), 18, 0.7)
 M["cap"] = noise_mat("cap", (0.55, 0.03, 0.02), (0.8, 0.07, 0.04), 6, 0.45)
 M["dot"] = mat("dot", (0.95, 0.93, 0.88), 0.5)
@@ -103,11 +103,11 @@ M["logIn"] = noise_mat("logIn", (0.35, 0.22, 0.1), (0.5, 0.33, 0.16), 20, 0.9)
 M["fur"] = noise_mat("fur", (0.82, 0.66, 0.5), (0.95, 0.82, 0.66), 50, 0.7)
 M["face"] = mat("face", (0.98, 0.88, 0.78), 0.6, sss=0.2)
 M["spike"] = mat("spike", (0.25, 0.15, 0.08), 0.5)
-M["eye"] = mat("eye", (0.01, 0.01, 0.01), 0.05)
+M["eye"] = mat("eye", (0.01, 0.02, 0.06), 0.03)
 M["hi"] = mat("hi", (1, 1, 1), 0.2, emit=(1, 1, 1), estr=3)
 M["cheek"] = mat("cheek", (1, 0.45, 0.5), 0.6)
 M["nose"] = mat("nose", (0.08, 0.04, 0.03), 0.2)
-M["pink"] = mat("pink", (1.0, 0.45, 0.62), 0.25)
+M["pink"] = mat("pink", (1.0, 0.62, 0.72), 0.35)
 M["steel"] = mat("steel", (0.8, 0.8, 0.82), 0.2)
 M["lampMetal"] = mat("lampMetal", (0.05, 0.05, 0.05), 0.4)
 M["lampOn"] = mat("lampOn", (1, 0.8, 0.5), 0.3, emit=(1, 0.7, 0.35), estr=20)
@@ -118,29 +118,50 @@ for k in ("steel",):
 # ---------- table + diorama base ----------
 bpy.ops.mesh.primitive_plane_add(size=30, location=(0, 0, 0))
 put(bpy.context.object, M["table"], False)
-box((0, 0, 0.12), (2.4, 2.4, 0.24), M["baseSide"], bevel=0.02, name="base")
-box((0, 0, 0.245), (2.32, 2.32, 0.02), M["soil"], name="soilTop")
+box((0, 0, 0.13), (2.42, 2.42, 0.26), M["baseSide"], bevel=0.03, name="base")
+box((0, 0, 0.255), (2.34, 2.34, 0.02), M["soil"], name="soilTop")
 
-# moss clumps
-for i in range(700):
-    x = random.uniform(-1.12, 1.12); y = random.uniform(-1.12, 1.12)
-    if abs(x - 0.0) < 0.42 and abs(y - 0.25) < 0.42:   # house footprint clear
-        continue
-    if 0.12 < x < 0.62 and -0.75 < y < -0.2 and random.random() < 0.7:  # path
-        continue
-    s = random.uniform(0.035, 0.08)
-    o = sphere((x, y, 0.255), (s, s, s * 0.7), M["moss1"] if random.random() < 0.6 else M["moss2"], seg=8, name="moss")
-# fallen leaves
-for i in range(40):
-    x = random.uniform(-1.1, 1.1); y = random.uniform(-1.1, 1.1)
-    bpy.ops.mesh.primitive_plane_add(size=0.06, location=(x, y, 0.3), rotation=(random.uniform(-.3, .3), random.uniform(-.3, .3), random.uniform(0, 6.28)))
-    put(bpy.context.object, M["leaf"], False)
+# moss: displaced rough ground like reference
+bpy.ops.mesh.primitive_grid_add(x_subdivisions=260, y_subdivisions=260, size=2.32, location=(0, 0, 0.25))
+mg = bpy.context.object; mg.name = "mossGround"
+tx = bpy.data.textures.new("clouds", "CLOUDS"); tx.noise_scale = 0.035; tx.noise_depth = 3
+dm = mg.modifiers.new("disp", "DISPLACE"); dm.texture = tx; dm.strength = 0.05; dm.mid_level = 0.3
+mm = bpy.data.materials.new("moss"); mm.use_nodes = True
+nt = mm.node_tree; pb = nt.nodes["Principled BSDF"]
+vor = nt.nodes.new("ShaderNodeTexVoronoi"); vor.inputs["Scale"].default_value = 70
+nz = nt.nodes.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 18; nz.inputs["Detail"].default_value = 6
+mix = nt.nodes.new("ShaderNodeMath"); mix.operation = "MULTIPLY"
+cr = nt.nodes.new("ShaderNodeValToRGB")
+cr.color_ramp.elements[0].color = (0.05, 0.045, 0.01, 1); cr.color_ramp.elements[1].color = (0.42, 0.36, 0.06, 1)
+cr.color_ramp.elements.new(0.5).color = (0.2, 0.18, 0.03, 1)
+nt.links.new(vor.outputs["Distance"], mix.inputs[0]); nt.links.new(nz.outputs["Fac"], mix.inputs[1])
+nt.links.new(mix.outputs[0], cr.inputs["Fac"]); nt.links.new(cr.outputs["Color"], pb.inputs["Base Color"])
+bump = nt.nodes.new("ShaderNodeBump"); bump.inputs["Strength"].default_value = 0.9; bump.inputs["Distance"].default_value = 0.02
+nt.links.new(vor.outputs["Distance"], bump.inputs["Height"]); nt.links.new(bump.outputs["Normal"], pb.inputs["Normal"])
+pb.inputs["Roughness"].default_value = 0.9
+put(mg, mm)
+# star-shaped fallen leaves
+import bmesh as _bm
+def star_leaf(loc, r):
+    me = bpy.data.meshes.new("leaf"); bm = _bm.new()
+    c = bm.verts.new((0, 0, 0)); pts = []
+    for k in range(10):
+        a = k / 10 * 2 * math.pi; rr = r if k % 2 == 0 else r * 0.45
+        pts.append(bm.verts.new((math.cos(a) * rr, math.sin(a) * rr, 0)))
+    for k in range(10):
+        bm.faces.new((c, pts[k], pts[(k + 1) % 10]))
+    bm.to_mesh(me); bm.free()
+    o = bpy.data.objects.new("leaf", me); sc.collection.objects.link(o)
+    o.location = loc; o.rotation_euler = (random.uniform(-.4, .4), random.uniform(-.4, .4), random.uniform(0, 6.28))
+    o.data.materials.append(M["leaf"]); return o
+for i in range(160):
+    star_leaf((random.uniform(-1.12, 1.12), random.uniform(-1.12, 1.12), 0.29 + random.uniform(0, 0.015)), random.uniform(0.018, 0.032))
 # pebbles path
 for i in range(18):
     t = i / 17
     x = 0.1 + 0.45 * t + random.uniform(-0.05, 0.05); y = -0.15 - 0.8 * t + random.uniform(-0.04, 0.04)
     s = random.uniform(0.035, 0.055)
-    sphere((x, y, 0.255), (s, s * 1.2, s * 0.45), M["stone"], seg=12, name="pebble")
+    sphere((x, y, 0.28), (s, s * 1.2, s * 0.45), M["stone"], seg=12, name="pebble")
 
 # lantern post (like reference)
 cyl((-0.85, -0.75, 0.38), 0.015, 0.28, M["lampMetal"], name="lampPost")
@@ -153,10 +174,9 @@ lampLight = bpy.context.object; lampLight.data.energy = 6; lampLight.data.color 
 LOG = group("LOG")
 l1 = cyl((-0.55, 0.55, 0.33), 0.11, 0.5, M["log"], rot=(0, math.radians(90), math.radians(25)), name="log1")
 l2 = cyl((-0.85, 0.42, 0.31), 0.1, 0.22, M["log"], rot=(math.radians(20), math.radians(70), math.radians(-30)), name="log2")
-lin = cyl((-0.32, 0.65, 0.33), 0.085, 0.02, M["logIn"], rot=(0, math.radians(90), math.radians(25)), name="logIn")
 for i in range(5):
     sphere((-0.45 + random.uniform(-.2, .2), 0.45 + random.uniform(-.1, .1), 0.26), (0.03, 0.02, 0.012), M["log"], seg=8, name="chip")
-parent([l1, l2, lin], LOG)
+parent([l1, l2], LOG)
 
 # ---------- mushroom house (built in stages) ----------
 HX, HY = 0.0, 0.25
@@ -211,7 +231,8 @@ body = sphere((0, 0, 0.12), (0.13, 0.15, 0.12), M["fur"], name="body")
 face = sphere((0, -0.12, 0.13), (0.085, 0.07, 0.075), M["face"], name="face")
 eyes = []
 for sx in (-1, 1):
-    eyes.append(sphere((0.04 * sx, -0.185, 0.155), (0.022, 0.012, 0.026), M["eye"], name="eye"))
+    eyes.append(sphere((0.042 * sx, -0.183, 0.158), (0.027, 0.014, 0.032), M["eye"], name="eye"))
+    eyes.append(sphere((0.048 * sx, -0.197, 0.148), (0.004, 0.003, 0.004), M["hi"], name="hi2"))
     eyes.append(sphere((0.034 * sx + 0.005, -0.196, 0.168), (0.007, 0.004, 0.007), M["hi"], name="hi"))
     eyes.append(sphere((0.062 * sx, -0.17, 0.115), (0.018, 0.008, 0.01), M["cheek"], name="cheek"))
     sphere((0.07 * sx, -0.06, 0.03), (0.03, 0.04, 0.02), M["face"], name="foot").parent = HOG
@@ -231,14 +252,14 @@ for i in range(160):
 tear = sphere((0.065, -0.19, 0.12), (0.008, 0.006, 0.012), M["tear"], name="tear")
 parent([body, face, nose, tear] + eyes + spikes, HOG)
 
-# ---------- pink tweezers ----------
+# ---------- pink tweezers (big, from top-right, like reference) ----------
 TW = group("TWEEZERS")
 for sx in (-1, 1):
-    arm = box((0.018 * sx, 0, 0.9), (0.03, 0.012, 1.8), M["pink"], rot=(0, math.radians(-1.2 * sx), 0), name="arm", bevel=0.004)
-    tip = box((0.004 * sx, 0, 0.03), (0.012, 0.008, 0.08), M["steel"], name="tip")
-    arm.parent = TW; tip.parent = TW
-TW.rotation_euler = (math.radians(-25), math.radians(35), math.radians(15))
-
+    arm = box((0, 0, 1.5), (0.045, 0.02, 3.0), M["pink"], name="arm", bevel=0.008)
+    sc.cursor.location = (0, 0, 0); bpy.ops.object.origin_set(type="ORIGIN_CURSOR")
+    arm.parent = TW; arm.location = (0.028 * sx, 0, 0); arm.rotation_euler = (0, math.radians(-0.5 * sx), 0)
+TW.rotation_mode = "QUATERNION"
+TW.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(Vector((0.55, -0.25, 0.8)).normalized())
 # ---------- lights / world / camera ----------
 w = bpy.data.worlds.new("w"); sc.world = w; w.use_nodes = True
 bg = w.node_tree.nodes["Background"]
@@ -282,6 +303,11 @@ def vis(objs, on):
         for c in o.children_recursive:
             c.hide_render = not on
 
+def camset(loc, tgt, lens, f):
+    cam.location = loc; t = Vector(tgt)
+    cam.rotation_euler = (t - cam.location).to_track_quat("-Z", "Y").to_euler()
+    cam.data.lens = lens; cam.data.dof.focus_distance = (t - cam.location).length; cam.data.dof.aperture_fstop = f
+
 def stage(n):
     # 1 = problem (dusk, broken log, sad hedgehog, empty spot)
     # 2 = building (stones + wall, tweezers lowering cap)
@@ -291,36 +317,39 @@ def stage(n):
     vis(house_parts, n >= 2)
     vis([CAP], n >= 2)
     vis([WGLASS_ON, DOOROPEN], n == 3)
-    vis([WGLASS], n < 3)
-    vis([DOOR], n < 3)
+    vis([WGLASS], n == 2)
+    vis([DOOR], n == 2)
     vis([tear], n == 1)
     vis([TW], n == 2)
     vis([LOG], True)
     if n == 1:
-        HOG.location = (-0.3, 0.05, 0.25); HOG.rotation_euler = (math.radians(12), 0, math.radians(-15))
-        bg.inputs["Color"].default_value = (0.35, 0.2, 0.12, 1); bg.inputs["Strength"].default_value = 0.25
+        HOG.location = (-0.35, 0.15, 0.25); HOG.rotation_euler = (math.radians(12), 0, math.radians(-15))
+        camset((-0.12, -0.72, 0.48), (-0.35, 0.15, 0.38), 50, 1.4)
+        bg.inputs["Color"].default_value = (0.35, 0.2, 0.12, 1); bg.inputs["Strength"].default_value = 0.06
         key.data.energy = 420; key.data.color = (1, 0.62, 0.35)
         rim.data.energy = 120; rim.data.color = (0.5, 0.55, 1)
         inner.data.energy = 0; winL.data.energy = 0; lampLight.data.energy = 2
     elif n == 2:
         HOG.location = (-0.45, -0.2, 0.25); HOG.rotation_euler = (0, 0, math.radians(30))
         CAP.location = CAP_POS + Vector((0.05, -0.05, 0.35)); CAP.rotation_euler = (math.radians(8), math.radians(-6), 0)
-        TW.location = CAP.location + Vector((0.5, -0.05, 0.25))
-        bg.inputs["Color"].default_value = (0.3, 0.17, 0.12, 1); bg.inputs["Strength"].default_value = 0.2
+        TW.location = CAP.location + Vector((0.12, -0.08, 0.34))
+        camset((0.35, -3.6, 3.4), (0.0, 0.05, 0.35), 35, 4.0)
+        bg.inputs["Color"].default_value = (0.3, 0.17, 0.12, 1); bg.inputs["Strength"].default_value = 0.06
         key.data.energy = 330; key.data.color = (1, 0.55, 0.3)
         rim.data.energy = 140; rim.data.color = (0.45, 0.5, 1)
         inner.data.energy = 0; winL.data.energy = 0; lampLight.data.energy = 4
     else:
         HOG.location = (HX + 0.07, HY - 0.43, 0.25); HOG.rotation_euler = (math.radians(-5), 0, math.radians(8))
         CAP.location = CAP_POS; CAP.rotation_euler = (0, 0, 0)
-        bg.inputs["Color"].default_value = (0.05, 0.07, 0.18, 1); bg.inputs["Strength"].default_value = 0.25
+        camset((0.25, -2.7, 2.3), (0.0, 0.15, 0.5), 40, 2.8)
+        bg.inputs["Color"].default_value = (0.05, 0.07, 0.18, 1); bg.inputs["Strength"].default_value = 0.08
         key.data.energy = 90; key.data.color = (0.55, 0.6, 1)
         rim.data.energy = 120; rim.data.color = (0.4, 0.5, 1)
         inner.data.energy = 25; winL.data.energy = 8; lampLight.data.energy = 8
     # sad vs happy eyes (squash)
     for e in eyes:
         if e.name.startswith("eye"):
-            e.scale.z = 0.016 if n == 1 else 0.026
+            e.scale.z = 0.02 if n == 1 else 0.032
 
 for n in (1, 2, 3):
     stage(n)
